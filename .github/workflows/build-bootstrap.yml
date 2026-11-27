@@ -1,0 +1,167 @@
+name: Build Intelli Termux Bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_name:
+        description: "Android App Package Name (com.termux for Intelli termux/termuxShared; com.intelli for standalone)"
+        required: true
+        default: "com.termux"
+        type: choice
+        options:
+          - com.termux
+          - com.intelli
+      target_arch:
+        description: "Target CPU Architecture"
+        required: true
+        default: "aarch64"
+        type: choice
+        options:
+          - aarch64
+          - arm
+          - x86_64
+          - i686
+      bootstrap_type:
+        description: "Bootstrap Type"
+        required: true
+        default: "full"
+        type: choice
+        options:
+          - full
+          - minimal
+      additional_packages:
+        description: "Additional packages (space-separated, used when bootstrap_type=full)"
+        required: false
+        default: "git zsh"
+        type: string
+      include_termux_api:
+        description: "Include custom-compiled termux-api targeting com.intelli.api"
+        required: false
+        default: true
+        type: boolean
+      include_x11_repo:
+        description: "Include x11-repo (for Termux:X12 / desktop setup)"
+        required: false
+        default: true
+        type: boolean
+      create_release:
+        description: "Publish as a GitHub Release"
+        required: false
+        default: true
+        type: boolean
+
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-bootstrap:
+    name: Build Bootstrap (${{ inputs.package_name || 'com.termux' }} / ${{ inputs.target_arch || 'aarch64' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on Runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Pull Termux Package Builder Docker Image
+        run: docker pull ghcr.io/termux/package-builder:latest
+
+      - name: Build Bootstrap in Docker
+        env:
+          TARGET_ARCH: ${{ inputs.target_arch || 'aarch64' }}
+          PACKAGE_NAME: ${{ inputs.package_name || 'com.termux' }}
+          API_PACKAGE_NAME: com.intelli.api
+          APP_NAME: Intelli
+          BOOTSTRAP_TYPE: ${{ inputs.bootstrap_type || 'full' }}
+          ADDITIONAL_PACKAGES: ${{ inputs.additional_packages || 'git zsh' }}
+          INCLUDE_TERMUX_API: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.include_termux_api) || 'true' }}
+          INCLUDE_X11_REPO: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.include_x11_repo) || 'true' }}
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          chmod 777 "${GITHUB_WORKSPACE}/dist"
+          chmod +x "${GITHUB_WORKSPACE}/scripts/"*.sh
+
+          docker run --rm \
+            --privileged \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -e TARGET_ARCH \
+            -e PACKAGE_NAME \
+            -e API_PACKAGE_NAME \
+            -e APP_NAME \
+            -e BOOTSTRAP_TYPE \
+            -e ADDITIONAL_PACKAGES \
+            -e INCLUDE_TERMUX_API \
+            -e INCLUDE_X11_REPO \
+            -e OUTPUT_DIR="/workspace/dist" \
+            ghcr.io/termux/package-builder:latest \
+            /bin/bash /workspace/scripts/build-bootstrap.sh
+
+      - name: Verify Distribution Files
+        run: |
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload Bootstrap Archive Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: intelli-bootstrap-${{ inputs.package_name || 'com.termux' }}-${{ inputs.target_arch || 'aarch64' }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Built DEB Packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: intelli-debs-${{ inputs.package_name || 'com.termux' }}-${{ inputs.target_arch || 'aarch64' }}
+          path: dist/debs/*.deb
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.create_release == true || inputs.create_release == 'true') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bootstrap-${{ inputs.package_name || 'com.termux' }}-${{ inputs.target_arch || 'aarch64' }}-r${{ github.run_number }}
+          name: "Intelli Termux Bootstrap (${{ inputs.package_name || 'com.termux' }} - ${{ inputs.target_arch || 'aarch64' }})"
+          body: |
+            ### Intelli Termux Bootstrap Archive
+
+            - **Target Package Name:** `${{ inputs.package_name || 'com.termux' }}`
+            - **Prefix:** `/data/data/${{ inputs.package_name || 'com.termux' }}/files/usr`
+            - **Architecture:** `${{ inputs.target_arch || 'aarch64' }}`
+            - **Bootstrap Type:** `${{ inputs.bootstrap_type || 'full' }}`
+            - **Termux:API Target:** `com.intelli.api` (included: `${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.include_termux_api) || 'true' }}`)
+            - **X11 Repo Included:** `${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.include_x11_repo) || 'true' }}`
+            - **Extra Packages:** `${{ inputs.additional_packages || 'git zsh' }}`
+
+            #### SHA256 Checksum
+            ```
+            ${{ hashFiles('dist/*.zip') }}
+            ```
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
