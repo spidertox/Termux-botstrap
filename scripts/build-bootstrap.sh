@@ -16,7 +16,8 @@ API_PACKAGE_NAME="${API_PACKAGE_NAME:-com.intelli.api}"
 APP_NAME="${APP_NAME:-Intelli}"
 TARGET_ARCH="${TARGET_ARCH:-aarch64}"
 BOOTSTRAP_TYPE="${BOOTSTRAP_TYPE:-full}"
-ADDITIONAL_PACKAGES="${ADDITIONAL_PACKAGES:-git zsh}"
+EXTRA_PACKAGES="${ADDITIONAL_PACKAGES:-git zsh}"
+unset ADDITIONAL_PACKAGES
 INCLUDE_TERMUX_API="${INCLUDE_TERMUX_API:-true}"
 INCLUDE_X11_REPO="${INCLUDE_X11_REPO:-true}"
 OUTPUT_DIR="${OUTPUT_DIR:-/home/builder/dist}"
@@ -130,7 +131,7 @@ build_add_list() {
     local p
 
     if [ "${BOOTSTRAP_TYPE}" = "full" ]; then
-        for p in ${ADDITIONAL_PACKAGES}; do
+        for p in ${EXTRA_PACKAGES}; do
             if [ "${skip_termux_api}" = "true" ] && [ "${p}" = "termux-api" ]; then
                 continue
             fi
@@ -207,7 +208,7 @@ build_termux_apt_bootstrap() {
         cd "${TERMUX_PACKAGES_DIR}"
         export INTELLI_LOCAL_DEB_DIR="${LOCAL_DEBS_DIR}"
         chmod +x "${INJECT_SCRIPT}"
-        "${cmd[@]}"
+        env -u ADDITIONAL_PACKAGES "${cmd[@]}"
     )
 }
 
@@ -229,7 +230,7 @@ build_custom_prefix_bootstrap() {
     echo "[*] Running: ${cmd[*]}"
     (
         cd "${TERMUX_PACKAGES_DIR}"
-        "${cmd[@]}"
+        env -u ADDITIONAL_PACKAGES "${cmd[@]}"
     )
 }
 
@@ -289,7 +290,7 @@ main() {
     echo " Include X11 Repo     : ${INCLUDE_X11_REPO}"
     echo " Target Architecture  : ${TARGET_ARCH}"
     echo " Bootstrap Type       : ${BOOTSTRAP_TYPE}"
-    echo " Additional Packages  : ${ADDITIONAL_PACKAGES}"
+    echo " Additional Packages  : ${EXTRA_PACKAGES}"
     echo " Output Directory     : ${OUTPUT_DIR}"
     echo "======================================================================"
 
