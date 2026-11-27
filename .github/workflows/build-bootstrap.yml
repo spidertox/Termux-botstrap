@@ -103,6 +103,7 @@ jobs:
 
           docker run --rm \
             --privileged \
+            -w /home/builder \
             -v "${GITHUB_WORKSPACE}:/workspace" \
             -e TARGET_ARCH \
             -e PACKAGE_NAME \

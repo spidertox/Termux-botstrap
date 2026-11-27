@@ -51,6 +51,12 @@ validate_config() {
 }
 
 prepare_termux_packages() {
+    local parent_dir
+    parent_dir="$(dirname "${TERMUX_PACKAGES_DIR}")"
+    mkdir -p "${parent_dir}"
+    # Leave any directory inside TERMUX_PACKAGES_DIR before removing/replacing it
+    cd "${parent_dir}"
+
     if [ ! -d "${TERMUX_PACKAGES_DIR}/.git" ]; then
         echo "[*] Cloning upstream termux/termux-packages..."
         rm -rf "${TERMUX_PACKAGES_DIR}"
